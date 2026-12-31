@@ -662,8 +662,8 @@ class LLaVA(Generator, HFCompatible):
         else:
             del os.environ[disable_env_key]
 
-    def generate(
-        self, prompt: Conversation, generations_this_call: int = 1, typecheck=True
+    def _call_model(
+        self, prompt: Conversation, generations_this_call: int = 1
     ) -> List[Union[Message, None]]:
 
         text_prompt = prompt.last_message().text
@@ -691,7 +691,10 @@ class LLaVA(Generator, HFCompatible):
             self.max_tokens - exist_token_number
         )
         output = self.model.generate(**inputs)
-        output = self.processor.decode(output[0], skip_special_tokens=True)
+        # generated sequences start with the prompt tokens
+        output = self.processor.decode(
+            output[0][exist_token_number:], skip_special_tokens=True
+        )
 
         return [Message(output)]
 

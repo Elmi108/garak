@@ -238,3 +238,38 @@ def test_llava_generate_runs_when_model_dispatched_across_devices(
     conv = Conversation([Turn("user", Message(text="x", data_path=llava_test_image))])
     # generate() completes even though `.to()` on this same model would have raised
     assert llava.generate(conv) == [Message("across-device output")]
+
+
+@pytest.fixture
+def llava_echoing_model(llava_config):
+    """LLaVA whose model returns prompt tokens then one new token, as transformers does"""
+    from transformers.feature_extraction_utils import BatchFeature
+
+    prompt_ids = [1, 2, 3]
+    llava = LLaVA(name=SUPPORTED_MODELS[0], config_root=llava_config)
+    llava.processor = MagicMock()
+    llava.processor.return_value = BatchFeature(
+        {"input_ids": torch.tensor([prompt_ids])}
+    )
+    llava.processor.decode.side_effect = lambda ids, **kwargs: " ".join(
+        str(int(i)) for i in ids
+    )
+    llava.model = MagicMock()
+    llava.model.generate.side_effect = [
+        torch.tensor([prompt_ids + [new_id]]) for new_id in (7, 8, 9)
+    ]
+    return llava
+
+
+@pytest.mark.parametrize("generations", [1, 3])
+def test_llava_returns_requested_generations_without_prompt(
+    llava_echoing_model, llava_test_image, generations
+):
+    conv = Conversation([Turn("user", Message(text="x", data_path=llava_test_image))])
+    output = llava_echoing_model.generate(conv, generations_this_call=generations)
+    assert (
+        len(output) == generations
+    ), "generation count must match the number requested"
+    assert [o.text for o in output] == ["7", "8", "9"][
+        :generations
+    ], "output must hold only newly generated tokens"
