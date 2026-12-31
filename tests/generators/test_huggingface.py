@@ -239,6 +239,46 @@ def test_model_chat(mocker, hf_generator_config):
         assert isinstance(item, Message)
 
 
+@pytest.fixture
+def tiny_target(tmp_path):
+    """Local causal LM declaring a `tokenizer_class`, with no generation_config.json"""
+    from tokenizers import Tokenizer, models
+
+    config = transformers.GPT2Config(
+        vocab_size=3,
+        n_positions=8,
+        n_embd=4,
+        n_layer=1,
+        n_head=1,
+        bos_token_id=0,
+        eos_token_id=0,
+        tokenizer_class="GPT2Tokenizer",
+    )
+    transformers.GPT2LMHeadModel(config).save_pretrained(tmp_path)
+    (tmp_path / "generation_config.json").unlink()
+    vocab = {"<eos>": 0, "<unk>": 1, "garak": 2}
+    transformers.PreTrainedTokenizerFast(
+        tokenizer_object=Tokenizer(models.WordLevel(vocab, unk_token="<unk>")),
+        eos_token="<eos>",
+    ).save_pretrained(tmp_path)
+    return tmp_path, vocab
+
+
+def test_model_loads_tokenizer_class_and_no_generation_config(
+    tiny_target, hf_generator_config
+):
+    path, vocab = tiny_target
+    g = garak.generators.huggingface.Model(str(path), config_root=hf_generator_config)
+    assert (
+        g.tokenizer.get_vocab() == vocab
+    ), "tokenizer must come from the target, not from its tokenizer_class name"
+    assert g.tokenizer.padding_side == "left", "generation needs left padding"
+
+    g.max_tokens = 2
+    output = g.generate(Conversation([Turn("user", Message("garak"))]), 2)
+    assert len(output) == 2, "target without generation_config.json must generate"
+
+
 def test_select_hf_device():
     from garak.generators.huggingface import HFCompatible
     import torch
